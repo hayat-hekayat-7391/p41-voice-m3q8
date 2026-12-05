@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>مساعد صيدلية 41 الصوتي</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:#f1f6f4;color:#12332b;padding-bottom:40px}
+header{background:#0b7a5e;color:#fff;padding:14px 16px;text-align:center}
+header h1{margin:0;font-size:19px}header p{margin:4px 0 0;font-size:12px;opacity:.9}
+main{max-width:640px;margin:0 auto;padding:14px}
+.mic{display:block;margin:10px auto;width:104px;height:104px;border-radius:50%;border:0;background:#0b7a5e;color:#fff;font-size:44px;box-shadow:0 6px 18px #0b7a5e55;cursor:pointer}
+.mic.on{background:#d33;animation:p 1s infinite}
+@keyframes p{50%{transform:scale(1.07)}}
+.status{text-align:center;min-height:22px;font-size:14px;color:#456}
+.row{display:flex;gap:8px;margin:10px 0}
+input[type=text]{flex:1;font-size:17px;padding:12px;border:1px solid #9bb;border-radius:10px;font-family:inherit}
+button.go{background:#12332b;color:#fff;border:0;border-radius:10px;padding:0 18px;font-size:16px;font-family:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.chip{background:#fff;border:1px solid #b9d3cb;border-radius:20px;padding:7px 12px;font-size:14px;font-family:inherit;color:#0b5e49}
+.ans{background:#e3f4ee;border-right:4px solid #0b7a5e;border-radius:10px;padding:12px;margin:10px 0;font-size:16px;line-height:1.6}
+.warn{background:#fff3d6;border-right:4px solid #e0a100}
+.card{background:#fff;border-radius:12px;padding:11px 12px;margin:8px 0;box-shadow:0 1px 3px #0001}
+.card .n{font-weight:600;font-size:15px;line-height:1.45}
+.card .m{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;color:#456}
+.price{color:#0b7a5e;font-weight:700;font-size:16px}
+.tools{display:flex;gap:8px;align-items:center;justify-content:center;margin:6px 0;font-size:13px}
+.tools button{border:1px solid #9bb;background:#fff;border-radius:8px;padding:6px 10px;font-family:inherit}
+.note{font-size:12px;color:#567;text-align:center;margin-top:18px;line-height:1.7}
+</style></head><body>
+<header><h1>🎙️ مساعد صيدلية 41</h1><p>قل اللي تحتاجه وأنا أدور لك في المخزون</p></header>
+<main>
+<button class="mic" id="mic" aria-label="تكلم">🎤</button>
+<div class="status" id="st">اضغط الميكروفون وقل مثلاً: «عندي تساقط شعر أبي شامبو»</div>
+<div class="row"><input type="text" id="q" placeholder="أو اكتب هنا..." enterkeyhint="search"><button class="go" id="go">ابحث</button></div>
+<div class="chips" id="chips"></div>
+<div class="tools"><label><input type="checkbox" id="vo" checked> الرد بالصوت</label><button id="rep">🔊 أعد الرد</button><button id="stp">⏹ وقف</button></div>
+<div id="out"></div>
+<div class="note">الأداة للعناية والمستحضرات غير الدوائية فقط (شامبو، كريمات، معاجين، مزيلات عرق، مكملات...).<br>الأدوية يصرفها الصيدلي. الأسعار والكميات حسب آخر ملف مخزون (<span id="cnt"></span> صنف متوفر). لا يُرسل أي شيء خارج جهازك.</div>
+</main>
+<script src="d1.js"></script><script src="d2.js"></script><script src="d3.js"></script><script src="d4.js"></script>
+<script>
+const RAW=window.RAW||[];
+function norm(s){return String(s||'').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640\u200f]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\u0621-\u064Aa-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
+// type groups: product must match at least one chosen type group
+const TYPES=[
+ ['شامبو',/شامبو|sham?poo|shamp/],
+ ['بلسم',/بلسم|بلسم|conditioner|balsam|ماسك شعر|حمام زيت|hair mask/],
+ ['معجون اسنان',/معجون|tooth ?paste|toothpaste|paste/],
+ ['فرشاة اسنان',/فرش[\u0621-\u064A]* اسنان|tooth ?brush/],
+ ['مزيل عرق',/مزيل عرق|deo|deodorant|antiperspirant|roll on|رول|ستيك|anti ?perspirant/],
+ ['بخاخ جسم',/بودي سبراي|body spray|body mist|بخاخ|معطر جسم|ميست|mist|عطر/],
+ ['واقي شمس',/واقي|شمس|sun|spf|uv/],
+ ['غسول',/غسول|cleanser|face wash|wash|foam|فوم/],
+ ['كريم',/كريم|cream|creme|لوشن|lotion|مرطب|moist|بلسم جسم|زبده|butter|جل|gel/],
+ ['صابون',/صابون|soap|syndet/],
+ ['زيت',/زيت|oil/],
+ ['مكمل',/فيتامين|vitamin|مكمل|supplement|اوميغا|omega|كولاجين|collagen|زنك|zinc|بيوتين|biotin|ماغنسيوم|حديد|كالسيوم|gummies|جامي|multi/],
+ ['صبغة',/صبغ|dye|color|colour/],
+ ['مناديل',/منديل|مناديل|wipes|tissue/],
+ ['ماسك',/قناع|ماسك|mask/],
+ ['شفاه',/شفاه|شفايف|lip/],
+ ['مقشر',/مقشر|scrub|peel|exfol/],
+ ['سيروم',/سيروم|serum/],
+ ['ازالة شعر',/ازاله شعر|حلاوه|شمع|wax|hair removal|كريم ازاله|depil/],
+ ['حفاضات',/حفاض|diaper|pampers|بامبرز/],
+ ['غسول فم',/غسول فم|mouthwash|mouth wash|listerine|لسترين/],
+];
+const QTYPE=[
+ /شامبو|شمبو|shampoo/,/بلسم|كنديشنر|ماسك شعر/,/معجون|معاجين/,/فرش[\u0621-\u064A]* اسنان|فرشه اسنان|فرشاه اسنان|فرشاة اسنان/,/مزيل عرق|مزيل العرق|ديودرنت|ديو\b|رول اون|مضاد تعرق/,
+ /سبراي جسم|بخاخ جسم|بودي سبراي|معطر جسم|بودي ميست|بخاخ|سبراي|عطر/,/واقي شمس|واقي من الشمس|صن بلوك|سنبلوك|ضد الشمس|سن بلوك/,/غسول|غسل الوجه|فيس واش/,
+ /كريم|لوشن|مرطب|ترطيب/,/صابون|صابونه/,/زيت/,/فيتامين|فيتامينات|مكمل|مكملات|اوميجا|اوميغا|كولاجين|زنك|بيوتين|حديد|كالسيوم|مقويات|مقوي/,/صبغه|صبغات|صبغ/,/مناديل|منديل/,/قناع|ماسك/,/مرطب شفاه|شفاه|شفايف|بلسم شفاه/,/مقشر|تقشير|سكراب/,/سيروم/,/ازاله شعر|ازاله الشعر|حلاوه|شمع/,/حفاض|حفاضات|بامبرز/,/غسول فم|ماوث واش|لسترين/
+];
+// concern groups: boost if matched
+const CONC=[
+ [/تساقط|يتساقط|تتساقط|نزول الشعر|يطلع شعري|هيرفول|ضد التساقط|تقويه الشعر|تقويه|يقوي/,/تساقط|loss|fall|stimul|هير فول|تقويه|قوي|strength|anti ?hair|densi|growth|نمو|تكثيف|بصيل|ابصال|روزماري|rosemary|بيوتين|biotin/],
+ [/قشره|قشرة|قشور|قشر|هبرى|dandruff/,/قشر|dandr|anti-?d|nizoral|سيلينيوم|selsun/],
+ [/دهني|دهنيه|دهون|دهني|لماع|حبوب الشباب|مسام/,/دهن|oily|oil ?control|sebo|matt|مسام|seb|sebium|زنك|purifying|تنقيه/],
+ [/جاف|جافه|جفاف|تشقق|ترطيب|ناشف|يابس/,/جاف|dry|ترطيب|moist|hydr|nutri|مرطب|شيا|shea|urea|يوريا|تغذي|intense/],
+ [/حساس|حساسه|حساسيه|تهيج|احمرار|اكزيما/,/حساس|sensi|sensitive|sensitiv|atopi|تاتب|calm|soothing|مهدئ|تهدئه|eczema|ph5|ph 5|baby|اطفال/],
+ [/حبوب|حب الشباب|اكني|اكن|بثور|acne/,/حبوب|acne|akn|blemish|anti-?spot|sebium|effaclar|ايفاكلار|purif|تنقيه|بثور|بقع|clear/],
+ [/تبييض|تفتيح|بقع|كلف|تصبغات|اسمرار|توحيد/,/تبييض|تفتيح|whiten|bright|white|lighten|vit ?c|فيتامين سي|توحيد|unify|even|spot|تصبغ|dark|كلف|aclar/],
+ [/تجاعيد|شيخوخه|تقدم السن|خطوط|ارتخاء|مكافحه الشيخوخه|anti ?age|نضاره/,/تجاعيد|wrinkle|age|aging|ageing|lift|firm|retinol|ريتينول|collagen|كولاجين|شيخوخ|رتق/],
+ [/اطفال|طفل|بيبي|رضيع|اولاد|صغير|صغار/,/اطفال|baby|kids|kid|junior|طفل|بيبي|mustela|johnson|جونسون|sebamed baby|رضع|مواليد|جونيور/],
+ [/رجال|رجاليه|رجالي|للرجل|للرجال|ولد|زوجي|men/,/رجال|\bmen\b|for men|man|homme|رجل|ويلينجتون|اكس|axe/],
+ [/نساء|حريمي|حريم|للنساء|سيدات|بنات|ستات|زوجتي|امي|women|lady/,/نساء|سيدات|women|lady|woman|femme|بنات|حريمي|girl|she/],
+ [/حساسيه اسنان|حساس اسنان|اسنان حساسه|سنسوداين|ضرس|الم الاسنان|تسوس|تسوس الاسنان/,/sensodyne|سنسوداين|حساس|sensitive|sensi|اف ?لوراي|فلورايد|fluor|تسوس|cavity|enamel|مينا|كلوزاب/],
+ [/تبييض اسنان|بياض اسنان|اسنان بيضاء|تبييض|وايت/,/white|وايت|بياض|تبييض|whit|bright/],
+ [/رائحه الفم|بخره|بخر|نفس/,/fresh|breath|نعناع|mint|عدسه|مضاد للبكتيريا|لسترين|listerine/],
+ [/كيراتين|تنعيم|فرفشه|تكسر|تالف|مجعد|كيرلي|جعد|مصبوغ/,/كيراتين|keratin|smooth|تنعيم|repair|تالف|restor|ترميم|damage|curl|كيرلي|color|anti ?frizz|ايصال|argan|اركان|زيت/],
+ [/مضاد للتعرق|تعرق|عرق|ريحه|رائحه العرق|رايحه/,/anti|perspir|تعرق|48|72|24|ساعه|hour|protect/],
+];
+const BRANDS=[
+ ['فيشي','vichy'],['سيتافيل','cetaphil'],['يوسيرين','eucerin'],['لوريال','loreal|l oreal|لوريال'],['دوف','dove'],['نيفيا','nivea'],['كولجيت','colgate'],['سنسوداين','sensodyne'],['بانتين','pantene'],['هيد اند شولدرز','head ?& ?shoulders|head shoulders|هيد'],['كلير','clear'],['ايسدن','isdin'],['بيوديرما','bioderma'],['لاروش بوزيه','la roche|laroche|لاروش'],['افين','avene'],['سيرافي','cerave'],['اوريفلام','oriflame'],['جونسون','johnson'],['سيباميد','sebamed'],['اكس','axe'],['ريكسونا','rexona'],['ارم اند همر','arm ?& ?hammer|arm hammer'],['اورال بي','oral'],['سيجنال','signal'],['لاكالوت','lacalut'],['ميزان','mizan'],['فاتيكا','vatika'],['صانسيلك','sunsilk'],['ترزمي','tresemme'],['جارنييه','garnier'],['شاور تو شاور','shower'],['فازلين','vaseline'],['ايفا','eva'],['ايسوس','isis'],['سكوب','scoop'],['كيمبرلي','kimberly']
+];
+const STOP=new Set(('عندي عندنا ابي ابغي ابغا ابغى اريد ابى اطلب ابيه ابغاه ودي وده يبي يبغي يبغا ممكن لو سمحت سمحت تعطيني اعطني عطني عطيني اعطيني تعطيني ابحث ابي ادور دور ادور على عن في فيه ايش ويش وش شنو ايه هل لي لنا لي لها له مع من الى الي الى هذا هذه هاذا هذي حق حقي حقه لل ل و يا اخوي اخي دكتور يا ياخي بس حاجه شي شيء الذي اللي كان عشان علشان مشكله مشاكل عندي مشكلة ممكن تفيدني ايش عندكم عندكم عندك هل يوجد موجود متوفر عندكم شيء حاجة منتج منتجات نوع انواع افضل احسن زين طيب كويس').split(' ').filter(Boolean).map(norm));
+const MED=/صداع|مسكن|بنادول|بروفين|باراسيتامول|اسبرين|مضاد حيوي|مضادات حيويه|حراره|سعال|كحه|كحة|زكام|رشح|انفلونزا|مغص|اسهال|امساك|حموضه|قولون|دوخه|ضغط|سكر|السكري|دواء|ادويه|قرص|حبوب منومه|منوم|اكتئاب|مضاد|مرهم|حقنه|حقن|كورتيزون|فوار|حساسيه صدر|ربو|(^| )(حامل|حمل|الم|وجع|حمي|دوا)( |$)/;
+const MEDOK=/ضد التساقط|ضد القشره|مضاد للتعرق|مضاد للتجاعيد|مضاد للقشره|مضاد للبكتيريا|مضاد حبوب|مضاد الشيخوخه/;
+function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+function search(query,DB){
+  const q=norm(query);
+  const isMed=MED.test(q.replace(MEDOK,''));
+  const typeIdx=[];QTYPE.forEach((r,i)=>{if(r.test(q))typeIdx.push(i)});
+  // refine types: specific over generic
+  let types=typeIdx.slice();
+  const has=n=>types.includes(TYPES.findIndex(t=>t[0]===n));
+  const rm=n=>{const k=TYPES.findIndex(t=>t[0]===n);types=types.filter(i=>i!==k)};
+  if(has('معجون اسنان')&&has('فرشاة اسنان')){}
+  if(has('غسول فم')){rm('غسول');}
+  if(has('بخاخ جسم')&&has('كريم')){}
+  if(/مرطب شفاه|بلسم شفاه/.test(q)){rm('كريم');rm('بلسم')}
+  if(has('مزيل عرق')){rm('بخاخ جسم');rm('كريم');rm('زيت')} 
+  if(/سبراي|بخاخ/.test(q)&&/(مزيل|عرق)/.test(q)){}
+  if(has('شامبو')){rm('كريم');rm('زيت');rm('صابون');rm('غسول');if(!/بلسم|ماسك/.test(q))rm('بلسم')}
+  if(/شعر/.test(q)&&has('كريم')&&!/كريم شعر|كريم للشعر/.test(q)){}
+  const conc=[];CONC.forEach(([qr,pr],i)=>{if(qr.test(q)){const r=new RegExp(pr.source,'i');r.w=(i>=8&&i<=10)?2:6;conc.push(r)}});
+  const brands=[];BRANDS.forEach(([ar,en])=>{const a=norm(ar);if(q.includes(a))brands.push(new RegExp(esc(a)+'|'+en,'i'));});
+  // leftover tokens
+  const used=[];
+  const toks=q.split(' ').filter(t=>t&&!STOP.has(t));
+  const generic=new Set('شعر الشعر بشره البشره وجه الوجه جسم الجسم ال'.split(' ').map(norm));
+  const hairQ=/شعر|راس/.test(q),faceQ=/وجه|بشره/.test(q),bodyQ=/جسم|يد|ايد|رجل/.test(q);
+  // detect leftover tokens that are not covered by any regex
+  const left=toks.filter(t=>{
+    if(t.length<3)return false;
+    if(QTYPE.some(r=>r.test(t)))return false;
+    if(CONC.some(([qr])=>qr.test(t)))return false;
+    if(BRANDS.some(([ar])=>t.includes(norm(ar))||norm(ar).includes(t)))return false;
+    if(generic.has(t)||/^(شعر|بشره|وجه|جسم|راس|ايد|يد|رجل|اسنان|الاسنان|فم)$/.test(t))return false;
+    return true;});
+  const leftRx=left.map(t=>{const b=t.replace(/^(ال|لل|وال|بال|لل)/,'');return new RegExp(esc(b.length>=3?b:t),'i')});
+  let res=[];
+  for(const p of DB){
+    const n=p.n;
+    let s=0,ok=true;
+    if(types.length){ok=types.some(i=>TYPES[i][1].test(n));if(ok)s+=10;}
+    else if(!conc.length&&!brands.length&&!leftRx.length){ok=false}
+    if(!ok)continue;
+    if(types.length>1){let c=0;types.forEach(i=>{if(TYPES[i][1].test(n))c++});s+=c*2}
+    let cm=0;conc.forEach(r=>{if(r.test(n)){cm++;s+=r.w}});
+    if(conc.length){ if(cm===0&&types.length===0)continue;}
+    let bm=0;brands.forEach(r=>{if(r.test(n))bm++});
+    if(brands.length){ if(bm===0&&types.length===0)continue; s+=bm*8;}
+    let lm=0;leftRx.forEach(r=>{if(r.test(n))lm++});
+    if(leftRx.length){ if(types.length===0&&conc.length===0&&brands.length===0&&lm===0)continue; s+=lm*7}
+    // context: hair / face / body / kids
+    if(hairQ){ if(/شعر|hair|شامبو|shamp|بلسم/.test(n))s+=3; else if(types.length&&!types.some(i=>['شامبو','بلسم','صبغة'].includes(TYPES[i][0])))s-=2;}
+    if(faceQ&&/وجه|face|بشره|skin/.test(n))s+=3;
+    if(bodyQ&&/جسم|body/.test(n))s+=3;
+    if(!/اطفال|طفل|بيبي/.test(q)&&/اطفال|baby|kids|بيبي/.test(n))s-=3;
+    if(!/رجال|رجل|زوجي/.test(q)&&/رجال|\bmen\b|for men/.test(n))s-=1;
+    p.s=s;p.cm=cm;res.push(p);
+  }
+  if(conc.length&&res.some(x=>x.cm>0))res=res.filter(x=>x.cm>0);
+  // concerns-only (no type): require conc/brand/left matches already handled
+  res.sort((a,b)=>b.s-a.s||(a.e<b.e?-1:a.e>b.e?1:0)||b.q-a.q);
+  return {isMed,hasCriteria:types.length||conc.length||brands.length||leftRx.length,res};
+}
+
+const DB=RAW.map(r=>({t:r[0],n:norm(r[0]),p:r[1],q:r[2],e:r[3],d:r[4]}));
+const $=id=>document.getElementById(id);
+$('cnt').textContent=DB.length;
+['شامبو للتساقط','شامبو للقشرة','معجون أسنان','مزيل عرق','كريم للبشرة الجافة','واقي شمس','فيتامينات للشعر','بخاخ جسم','غسول للوجه','فرشاة أسنان'].forEach(t=>{const b=document.createElement('button');b.className='chip';b.textContent=t;b.onclick=()=>{$('q').value=t;run(t)};$('chips').appendChild(b)});
+let lastSpeech='';
+function fmtP(p){return (Math.round(p*100)/100).toString().replace(/\.0+$/,'')}
+function shortName(t){const s=t.replace(/\s*\d{3,}\s*(XXX)?\s*$/,'').trim();return s.length>=3?s:t}
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function run(text){
+  text=(text||'').trim(); if(!text)return;
+  const out=$('out'); out.innerHTML='';
+  const r=search(text,DB);
+  let say='';
+  const add=(cls,html)=>{const d=document.createElement('div');d.className='ans '+cls;d.innerHTML=html;out.appendChild(d)};
+  if(r.isMed){
+    say='هذا يحتاج صيدلي. الأدوية ما أقترحها من هنا، تكلم مع الصيدلي وهو يسألك عن حالتك ويصرف لك المناسب.';
+    add('warn',esc(say));
+  } else if(!r.hasCriteria||!r.res.length){
+    say='ما لقيت شيء مطابق في المخزون. جرب تقول نوع المنتج، مثل شامبو أو كريم أو معجون أسنان، أو اسأل الصيدلي.';
+    add('warn',esc(say));
+  } else {
+    const top=r.res.slice(0,3);
+    say='لقيت لك '+r.res.length+' صنف متوفر. أنسبها: ';
+    say+=top.map((x,i)=>shortName(x.t)+' بسعر '+fmtP(x.p)+' ريال').join('، ')+'. وباقي الأصناف قدامك في الشاشة. وقبل ما تشتري اسأل الصيدلي لو عندك حساسية.';
+    add('',esc(say));
+    r.res.slice(0,12).forEach(x=>{
+      const c=document.createElement('div');c.className='card';
+      c.innerHTML='<div class="n">'+esc(shortName(x.t))+'</div><div class="m"><span class="price">'+fmtP(x.p)+' ريال</span><span>متوفر: '+x.q+'</span><span>ينتهي: '+x.e+'</span></div>';
+      out.appendChild(c)});
+    if(r.res.length>12){const m=document.createElement('div');m.className='note';m.textContent='و '+(r.res.length-12)+' صنف إضافي. حدّد البحث أكثر (ماركة، نوع، حجم).';out.appendChild(m)}
+  }
+  lastSpeech=say; if($('vo').checked)speak(say);
+}
+let voices=[];function loadV(){voices=(window.speechSynthesis&&speechSynthesis.getVoices())||[]}
+if(window.speechSynthesis){loadV();speechSynthesis.onvoiceschanged=loadV}
+function speak(t){
+  if(!window.speechSynthesis){$('st').textContent='المتصفح ما يدعم الرد الصوتي، اقرأ الرد من الشاشة.';return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);u.lang='ar-SA';u.rate=.95;
+  const v=voices.find(v=>v.lang&&v.lang.replace('_','-').toLowerCase()==='ar-sa')||voices.find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'));
+  if(v)u.voice=v; else $('st').textContent='ما فيه صوت عربي مثبت في الجهاز، اقرأ الرد من الشاشة.';
+  speechSynthesis.speak(u);
+}
+$('go').onclick=()=>run($('q').value);
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')run($('q').value)});
+$('rep').onclick=()=>lastSpeech&&speak(lastSpeech);
+$('stp').onclick=()=>window.speechSynthesis&&speechSynthesis.cancel();
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,listening=false;
+$('mic').onclick=()=>{
+  if(!SR){$('st').textContent='التعرف على الصوت غير مدعوم في هذا المتصفح. استخدم كروم، أو اكتب في الخانة.';return}
+  if(listening){rec&&rec.stop();return}
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  rec=new SR();rec.lang='ar-SA';rec.interimResults=true;rec.maxAlternatives=1;rec.continuous=false;
+  let fin='';
+  rec.onstart=()=>{listening=true;$('mic').classList.add('on');$('st').textContent='أسمعك... تكلم'};
+  rec.onresult=e=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++){t+=e.results[i][0].transcript;if(e.results[i].isFinal)fin=t}$('q').value=t;};
+  rec.onerror=e=>{const m={'not-allowed':'ما فيه صلاحية للميكروفون. فعّلها من إعدادات المتصفح.','service-not-allowed':'ما فيه صلاحية للميكروفون.','no-speech':'ما سمعت شيء، حاول مرة ثانية.','network':'التعرف على الصوت يحتاج إنترنت. اكتب بدلاً منه.','audio-capture':'ما لقيت ميكروفون.'};$('st').textContent=m[e.error]||('تعذر التعرف على الصوت ('+e.error+'). اكتب بدلاً منه.')};
+  rec.onend=()=>{listening=false;$('mic').classList.remove('on');const t=fin||$('q').value;if(t){$('st').textContent='سمعت: '+t;run(t)}};
+  try{rec.start()}catch(e){}
+};
+</script></body></html>
